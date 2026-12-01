@@ -611,6 +611,11 @@ const unb64url = s => b64ToStr(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.s
 const lsGet = k => { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} };
 const lsDel = k => { try { localStorage.removeItem(k); } catch {} };
+// Remise à zéro de ce téléphone : configuration, copie locale, codes et repères de lecture d'À Deux uniquement.
+function wipeLocal(){
+  try { Object.keys(localStorage).filter(k => k.startsWith('adeux-')).forEach(k => localStorage.removeItem(k)); } catch {}
+  try { caches.delete('a-deux-photos-v1'); } catch {}
+}
 
 /* ============ État ============ */
 let cfg = lsGet(CFG_KEY);     // {repo, token, me, code}
@@ -764,6 +769,7 @@ async function syncOnce(){
     for (let attempt = 0; attempt < 5; attempt++) {
       const remote = await pullFile();
       if (remote.doc) { doc = mergeDocs(doc, remote.doc); await absorbVault(); }
+      if (!remote.doc && sha) { wipeLocal(); cfg = null; doc = null; return showSetup('Les données ont été remises à zéro sur GitHub. Reconnectez ce téléphone.'); }
       if (!remote.doc) dirty = true;
       if (!dirty) { sha = remote.sha; break; }
       const sentRev = rev;
@@ -2508,6 +2514,7 @@ $('#setupForm').onsubmit = async e => {
       doc = d; await sealVault(); dirty = true;
     }
     doc = d; sha = remote.sha; rev++;
+    if (!remote.doc) { const keep = cfg; wipeLocal(); cfg = keep; }
     lsSet(CFG_KEY, cfg); persist();
     invite = null; history.replaceState(null, '', location.pathname + location.search);
     startApp();
@@ -2525,6 +2532,7 @@ function startApp(){
   if (incoming) { const pre = incoming; incoming = null; goView('pour'); openShare(pre); }
 }
 async function boot(){
+  if (location.hash === '#reset') { wipeLocal(); cfg = null; history.replaceState(null, '', location.pathname + location.search); return showSetup('Ce téléphone a été remis à zéro.'); }
   incoming = readIncoming();
   invite = readInvite();
   if (invite) { cfg = null; return showSetup(); }
@@ -2541,6 +2549,7 @@ async function boot(){
   setSync('busy', 'Actualisation…');
   sync();
 }
+addEventListener('hashchange', () => { if (location.hash === '#reset') location.reload(); });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 boot();
 </script>
