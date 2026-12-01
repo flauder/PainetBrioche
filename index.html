@@ -431,6 +431,7 @@ body.intime .qmark{color:#b45d84}
         <li>Dans « Notre espace », envoyer le lien d'invitation à l'autre personne.</li>
       </ol>
     </details>
+    <div id="setupSpaces"></div>
   </div>
 </section>
 
@@ -461,6 +462,7 @@ body.intime .qmark{color:#b45d84}
           <button class="tile" data-space="moments"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 9.5h4.5M3.5 14.5h4.5M16 9.5h4.5M16 14.5h4.5"/></svg>Moments</button>
           <button class="tile" data-space="nous"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><rect x="5" y="10.5" width="14" height="9.5" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg>Nous</button>
         </div>
+        <button class="btn wide hidden" id="homeAvis" style="min-height:52px">Vous testez À Deux : donner mon avis</button>
       </div>
     </section>
 
@@ -545,6 +547,11 @@ body.intime .qmark{color:#b45d84}
         <p id="deviceInfo"></p>
         <div class="btns"><button class="btn ghost" id="nousReset">Changer le code de Nous</button><button class="btn ghost" id="exportBtn">Exporter mes données</button><button class="btn ghost" id="logoutBtn">Déconnecter ce téléphone</button></div>
       </div>
+      <div class="panel hidden" id="avisPanel">
+        <h3>Votre avis compte</h3>
+        <p>Vous testez À Deux. Dites ce qui vous plaît et ce qui manque.</p>
+        <button class="btn gold" id="avisBtn">Donner mon avis</button>
+      </div>
     </section>
 
     <div class="footer">À Deux. Une envie après l'autre.</div>
@@ -564,7 +571,12 @@ body.intime .qmark{color:#b45d84}
 <script>
 'use strict';
 /* ============ Constantes ============ */
-const CFG_KEY = 'adeux-cfg-v1', CACHE_KEY = 'adeux-cache-v1', FILE = 'data.json';
+// Plusieurs espaces possibles sur un même téléphone : l'espace principal garde les clés d'origine, les autres ont un suffixe @id.
+const CUR_KEY = 'adeux-cur';
+let spaceId = (() => { try { return JSON.parse(localStorage.getItem(CUR_KEY)) || ''; } catch { return ''; } })();
+const sfx = id => id ? '@' + id : '';
+let CFG_KEY = 'adeux-cfg-v1' + sfx(spaceId), CACHE_KEY = 'adeux-cache-v1' + sfx(spaceId);
+const FILE = 'data.json';
 const POLL_MS = 20000, ITER = 250000, TOMB_TTL = 30 * 864e5;
 const CAT = {voyage:'Voyage',restaurant:'Restaurant',sejour:'Séjour',experience:'Expérience',cadeau:'Cadeau',romantisme:'Romantisme',intimite:'Intimité',loisirs:'Loisirs',maison:'Maison',autre:'Autre'};
 const STATUS = {idea:'À discuter',planned:'À organiser',done:'Réalisée'};
@@ -616,6 +628,26 @@ function wipeLocal(){
   try { Object.keys(localStorage).filter(k => k.startsWith('adeux-')).forEach(k => localStorage.removeItem(k)); } catch {}
   try { caches.delete('a-deux-photos-v1'); } catch {}
 }
+// Efface seulement l'espace en cours (connexion, copie locale, code de Nous, repères de lecture).
+function wipeSpace(repo){
+  try { Object.keys(localStorage).filter(k => k === CFG_KEY || k === CACHE_KEY || (repo && k.startsWith('adeux-') && k.includes('-' + repo + '-'))).forEach(k => localStorage.removeItem(k)); } catch {}
+}
+function listSpaces(){
+  const out = [];
+  try {
+    Object.keys(localStorage).forEach(k => {
+      const m = k.match(/^adeux-cfg-v1(?:@(.+))?$/); if (!m) return;
+      const id = m[1] || '', c = lsGet(k), cache = lsGet('adeux-cache-v1' + sfx(id));
+      if (!c || !c.repo) return;
+      const n = cache && cache.doc && cache.doc.names || DEFAULT_NAMES;
+      out.push({id, repo:c.repo, me:c.me, label:`${n.a || DEFAULT_NAMES.a} & ${n.b || DEFAULT_NAMES.b}`});
+    });
+  } catch {}
+  return out.sort((a, b) => (a.id ? 1 : 0) - (b.id ? 1 : 0) || a.label.localeCompare(b.label));
+}
+function openSpace(id){ lsSet(CUR_KEY, id); location.hash = ''; location.reload(); }
+function newSpaceId(){ return Math.random().toString(36).slice(2, 8); }
+function useNewSpace(){ spaceId = newSpaceId(); lsSet(CUR_KEY, spaceId); CFG_KEY = 'adeux-cfg-v1' + sfx(spaceId); CACHE_KEY = 'adeux-cache-v1' + sfx(spaceId); }
 
 /* ============ État ============ */
 let cfg = lsGet(CFG_KEY);     // {repo, token, me, code}
@@ -769,7 +801,7 @@ async function syncOnce(){
     for (let attempt = 0; attempt < 5; attempt++) {
       const remote = await pullFile();
       if (remote.doc) { doc = mergeDocs(doc, remote.doc); await absorbVault(); }
-      if (!remote.doc && sha) { wipeLocal(); cfg = null; doc = null; return showSetup('Les données ont été remises à zéro sur GitHub. Reconnectez ce téléphone.'); }
+      if (!remote.doc && sha) { wipeSpace(cfg.repo); cfg = null; doc = null; return showSetup('Les données ont été remises à zéro sur GitHub. Reconnectez ce téléphone.'); }
       if (!remote.doc) dirty = true;
       if (!dirty) { sha = remote.sha; break; }
       const sentRev = rev;
@@ -1060,6 +1092,8 @@ function render(force){
   const wNew = watchItems().filter(x => x.owner === other() && !wvote(x, me()) && x.status !== 'seen').length;
   renderChrome({pour:pourNew, match:pending, question:qOf(me()) ? 0 : (qOf(other()) ? 1 : 0), watch:wNew});
   renderHome();
+  const fbOn = !!(doc.settings && doc.settings.feedback && doc.settings.feedback.v) && lsGet('adeux-feedback-mail') !== doc.settings.feedback.v;
+  $('#homeAvis').classList.toggle('hidden', !fbOn); $('#avisPanel').classList.toggle('hidden', !fbOn);
   renderAlerts();
   renderWaiting();
   const all = [...sh, ...myPrivates(), ...mySurprises()];
@@ -1873,7 +1907,7 @@ $('#exportBtn').onclick = () => {
 $('#logoutBtn').onclick = async () => {
   if (dirty && !await confirmBox('Des changements ne sont pas encore envoyés et seront perdus. Déconnecter quand même ?')) return;
   if (!dirty && !await confirmBox('Déconnecter ce téléphone ? Vos données restent sur GitHub.')) return;
-  lsDel(CFG_KEY); lsDel(CACHE_KEY); location.hash = ''; location.reload();
+  wipeSpace(cfg && cfg.repo); const others = listSpaces(); if (others.length) lsSet(CUR_KEY, others[0].id); else lsDel(CUR_KEY); location.hash = ''; location.reload();
 };
 
 /* ============ Espaces et navigation ============ */
@@ -1906,7 +1940,73 @@ function goView(v){
 function goSpace(sp){ goView(sp === 'home' ? 'home' : sp === 'nous' ? 'nous' : sp === 'space' ? 'space' : lastView[sp] || SPACES[sp].views[0][0]); }
 $('#bnav').addEventListener('click', e => { const b = e.target.closest('button[data-space]'); if (b) goSpace(b.dataset.space); });
 $('#v-home').addEventListener('click', e => { const b = e.target.closest('[data-space]'); if (b) goSpace(b.dataset.space); });
-$('#avBtn').onclick = () => goView('space');
+$('#homeAvis').onclick = () => openAvis();
+$('#avisBtn').onclick = () => openAvis();
+$('#avBtn').onclick = () => {
+  const sp = listSpaces(), fb0 = doc && doc.settings && doc.settings.feedback && doc.settings.feedback.v, fb = fb0 && lsGet('adeux-feedback-mail') !== fb0 ? fb0 : '';
+  modal(`<div class="mhead"><h2>Mes espaces</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <div class="stack">${sp.map(x => `<div class="secretrow"><span><b class="serif" style="font-size:21px">${esc(x.label)}</b><br><span class="small">${esc(x.repo)} · vous êtes ${esc(x.me === 'a' ? x.label.split(' & ')[0] : x.label.split(' & ')[1])}</span></span>${x.id === spaceId ? '<span class="pill">Ouvert</span>' : `<button class="heart" data-space-open="${esc(x.id)}">Ouvrir</button>`}</div>`).join('')}</div>
+  <div class="btns" style="margin-top:16px"><button class="btn gold" id="spSettings">Réglages de cet espace</button>${fb ? '<button class="btn" id="spAvis">Donner mon avis</button>' : ''}</div>
+  <div class="btns" style="margin-top:10px"><button class="btn ghost" id="spAdd">Ajouter un espace</button><button class="btn ghost" id="spPrep">Préparer un espace de test</button></div>`);
+  $('#spSettings').onclick = () => { closeModal(); goView('space'); };
+  if (fb) $('#spAvis').onclick = openAvis;
+  $('#spAdd').onclick = () => { useNewSpace(); location.hash = ''; location.reload(); };
+  $('#spPrep').onclick = openPrep;
+};
+
+/* ============ Espaces de test et avis ============ */
+function openPrep(){
+  const mail = lsGet('adeux-feedback-mail') || '';
+  modal(`<div class="mhead"><h2>Préparer un espace de test</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <p class="intro" style="margin:0 0 12px">Un dépôt privé et un jeton par espace. Vous obtenez un lien pour chaque personne. Ouvrez vous-même l'un des deux pour tester avec quelqu'un : il s'ajoutera à vos espaces sans toucher aux autres.</p>
+  <form id="prepForm"><div class="form">
+    <div class="field full"><label for="pRepo">Dépôt de données</label><input id="pRepo" placeholder="flauder/couple-test1" autocapitalize="none" spellcheck="false"></div>
+    <div class="field full"><label for="pToken">Jeton limité à ce dépôt</label><input id="pToken" type="password" placeholder="github_pat_…" autocapitalize="none" spellcheck="false"></div>
+    <div class="field"><label for="pA">Première personne</label><input id="pA" maxlength="20" placeholder="Xavier"></div>
+    <div class="field"><label for="pB">Seconde personne</label><input id="pB" maxlength="20" placeholder="Julie"></div>
+    <div class="field full"><label for="pMail">Mail pour recevoir les avis</label><input id="pMail" type="email" value="${esc(mail)}" placeholder="vous@exemple.fr"></div>
+  </div><div class="err" id="pErr"></div><button class="btn gold wide" type="submit" style="margin-top:12px">Créer les deux liens</button></form><div id="pOut"></div>`);
+  $('#prepForm').onsubmit = async e => {
+    e.preventDefault();
+    const repo = $('#pRepo').value.trim().replace(/^https?:\/\/github\.com\//, '').replace(/\.git$/, '').replace(/\/+$/, '');
+    const token = $('#pToken').value.trim(), a = $('#pA').value.trim() || DEFAULT_NAMES.a, b = $('#pB').value.trim() || DEFAULT_NAMES.b, f = $('#pMail').value.trim();
+    const err = $('#pErr'); err.textContent = '';
+    if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { err.textContent = 'Dépôt sous la forme identifiant/nom, par exemple flauder/couple-test1.'; return; }
+    if (!token) { err.textContent = 'Collez le jeton de ce dépôt.'; return; }
+    if (cfg && repo.toLowerCase() === cfg.repo.toLowerCase() && !(await confirmBox('Ce dépôt est celui de l\'espace ouvert. Continuer quand même ?'))) return;
+    let r; try { r = await fetch('https://api.github.com/repos/' + repo, {cache:'no-store', headers:{Authorization:'Bearer ' + token, Accept:'application/vnd.github+json'}}); } catch { err.textContent = 'Hors ligne.'; return; }
+    if (!r.ok) { err.textContent = r.status === 401 ? 'Jeton refusé par GitHub.' : 'Dépôt introuvable avec ce jeton. Vérifiez le nom et l\'accès du jeton.'; return; }
+    const j = await r.json();
+    if (j.permissions && !j.permissions.push) { err.textContent = 'Ce jeton ne peut qu\'y lire : mettez Contents sur Read and write.'; return; }
+    if (j.private === false) { err.textContent = 'Ce dépôt est public : passez-le en privé avant de l\'utiliser.'; return; }
+    if (f) lsSet('adeux-feedback-mail', f);
+    const n = {a, b}, link = p => location.origin + location.pathname + '#join=' + b64url(JSON.stringify({r:repo, k:token, p, n, x:1, ...(f ? {f} : {})}));
+    $('#pOut').innerHTML = [['a', a], ['b', b]].map(([p, nm]) => `<div class="panel" style="margin-top:14px"><p class="lbl">Lien pour ${esc(nm)}</p><div class="linkbox" data-plink="${p}">${esc(link(p))}</div><div class="btns" style="margin-top:8px"><button class="btn ghost" data-pc="${p}">Copier</button>${navigator.share ? `<button class="btn ghost" data-ps="${p}">Partager</button>` : ''}</div></div>`).join('')
+      + '<p class="hint">Chaque lien contient le jeton du dépôt : envoyez-le seulement à la personne concernée.</p>';
+    $('#pOut').onclick = async ev => {
+      const c = ev.target.closest('[data-pc]'), s = ev.target.closest('[data-ps]');
+      if (c) { try { await navigator.clipboard.writeText(link(c.dataset.pc)); toast('Lien copié'); } catch { toast('Sélectionnez le lien et copiez-le'); } }
+      if (s) navigator.share({title:'À Deux', text:'Votre espace À Deux', url:link(s.dataset.ps)}).catch(() => {});
+    };
+  };
+}
+function openAvis(){
+  const to = doc && doc.settings && doc.settings.feedback && doc.settings.feedback.v; if (!to) return;
+  modal(`<div class="mhead"><h2>Donner mon avis</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <p class="intro" style="margin:0 0 12px">Ce qui vous plaît, ce qui coince, ce qui manque. Votre message part par mail, depuis votre propre messagerie.</p>
+  <form id="avisForm"><div class="field"><label for="avNote">Votre note</label><select id="avNote"><option value="">Sans note</option>${[5, 4, 3, 2, 1].map(k => `<option value="${k}">${k} sur 5</option>`).join('')}</select></div>
+  <div class="field"><label for="avTxt">Votre avis</label><textarea class="fld" id="avTxt" rows="6" maxlength="2000"></textarea></div>
+  <button class="btn gold wide" type="submit">Ouvrir le mail</button></form>`);
+  $('#avTxt').focus();
+  $('#avisForm').onsubmit = e => {
+    e.preventDefault();
+    const txt = $('#avTxt').value.trim(), note = $('#avNote').value; if (!txt && !note) return;
+    const who = nameOf(me()), subj = `Avis sur À Deux de ${who}`;
+    const body = `${note ? 'Note : ' + note + ' sur 5\n\n' : ''}${txt}\n\n--\n${who}, espace ${nameOf('a')} & ${nameOf('b')} · ${navigator.userAgent.match(/Android|iPhone|iPad|Windows|Mac/) || ''}`;
+    window.__lastMail = 'mailto:' + encodeURIComponent(to) + '?subject=' + encodeURIComponent(subj) + '&body=' + encodeURIComponent(body);
+    closeModal(); location.href = window.__lastMail;
+  };
+}
 document.addEventListener('click', e => { const b = e.target.closest('[data-goto]'); if (b) { e.preventDefault(); goView(b.dataset.goto); } });
 
 function renderChrome(badges){
@@ -2477,11 +2577,16 @@ function showSetup(msg = ''){
     const n = invite.n || DEFAULT_NAMES;
     $('#repoFields').classList.add('hidden'); $('#help').classList.add('hidden');
     $('#setupTitle').textContent = `Bienvenue ${n[invite.p] || DEFAULT_NAMES[invite.p]}`;
-    $('#setupIntro').textContent = `${n[invite.p === 'a' ? 'b' : 'a'] || ''} vous invite dans votre espace À Deux. Choisissez votre code secret : il protège vos envies personnelles et vos surprises.`;
+    $('#setupIntro').textContent = invite.x
+      ? `Votre espace À Deux avec ${n[invite.p === 'a' ? 'b' : 'a'] || ''} est prêt. Choisissez votre code secret : il protège vos envies personnelles, vos surprises et l'espace Nous, qui restent chiffrés. Le reste est enregistré dans un dépôt GitHub de ${invite.r.split('/')[0]}, qui organise ce test.`
+      : `${n[invite.p === 'a' ? 'b' : 'a'] || ''} vous invite dans votre espace À Deux. Choisissez votre code secret : il protège vos envies personnelles et vos surprises.`;
     $('#sRepo').value = invite.r; $('#sToken').value = invite.k; $('#sWho').value = invite.p;
   } else if (cfg) { $('#sRepo').value = cfg.repo || ''; $('#sWho').value = cfg.me || 'a'; }
   $('#setupErr').textContent = msg;
+  const others = listSpaces().filter(x => x.id !== spaceId);
+  $('#setupSpaces').innerHTML = others.length ? `<p class="small" style="margin:18px 0 8px">Ou revenir à un espace déjà connecté :</p><div class="btns">${others.map(x => `<button class="btn ghost" type="button" data-space-open="${esc(x.id)}">${esc(x.label)}</button>`).join('')}</div>` : '';
 }
+document.addEventListener('click', e => { const b = e.target.closest('[data-space-open]'); if (b) openSpace(b.dataset.spaceOpen); });
 $('#setupForm').onsubmit = async e => {
   e.preventDefault();
   const err = $('#setupErr'), btn = $('#setupBtn');
@@ -2514,7 +2619,8 @@ $('#setupForm').onsubmit = async e => {
       doc = d; await sealVault(); dirty = true;
     }
     doc = d; sha = remote.sha; rev++;
-    if (!remote.doc) { const keep = cfg; wipeLocal(); cfg = keep; }
+    if (!remote.doc) wipeSpace(repo);
+    if (invite && invite.f && !(d.settings && d.settings.feedback)) { d.settings = {...(d.settings || {}), feedback:{v:invite.f, t:now()}}; dirty = true; }
     lsSet(CFG_KEY, cfg); persist();
     invite = null; history.replaceState(null, '', location.pathname + location.search);
     startApp();
@@ -2535,7 +2641,7 @@ async function boot(){
   if (location.hash === '#reset') { wipeLocal(); cfg = null; history.replaceState(null, '', location.pathname + location.search); return showSetup('Ce téléphone a été remis à zéro.'); }
   incoming = readIncoming();
   invite = readInvite();
-  if (invite) { cfg = null; return showSetup(); }
+  if (invite) { if (cfg && (cfg.repo !== invite.r || cfg.me !== invite.p)) useNewSpace(); cfg = null; return showSetup(); }
   const cache = lsGet(CACHE_KEY);
   if (!cfg || !cfg.code || !cache || cache.repo !== cfg.repo || cache.me !== cfg.me || !cache.doc) return showSetup();
   doc = normDoc(cache.doc); sha = cache.sha; dirty = !!cache.dirty;
@@ -2549,7 +2655,7 @@ async function boot(){
   setSync('busy', 'Actualisation…');
   sync();
 }
-addEventListener('hashchange', () => { if (location.hash === '#reset') location.reload(); });
+addEventListener('hashchange', () => { if (location.hash === '#reset' || location.hash.startsWith('#join=')) location.reload(); });
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 boot();
 </script>
