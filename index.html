@@ -399,6 +399,28 @@ body.intime .qmark{color:#b45d84}
 
 @media (max-width:420px){.grid{grid-template-columns:1fr}.form{grid-template-columns:1fr}.deck{grid-template-columns:110px 1fr}.pad{grid-template-columns:repeat(3,68px);gap:12px 22px}.pad button{width:68px;height:68px}}
 @media (min-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+/* Calendrier partagé : compte à rebours et agenda */
+.cd{text-align:center;padding:20px 18px;cursor:pointer}
+.cd .lbl{margin-bottom:8px}
+.cdnums{display:flex;justify-content:center;gap:10px;margin:4px 0 12px}
+.cdnums span{min-width:76px;padding:10px 6px 8px;border-radius:16px;background:rgba(255,255,255,.05);border:1px solid rgba(239,193,137,.2);font-size:12px;color:var(--mute);display:flex;flex-direction:column;align-items:center;gap:2px}
+.cdnums b{font-family:'Cormorant Garamond',Georgia,serif;font-size:42px;line-height:1;color:var(--gold);font-weight:600}
+.cdnow{font-family:'Cormorant Garamond',Georgia,serif;font-size:32px;color:var(--gold);margin:4px 0 10px}
+.cdwhat{margin:0;color:var(--ink2);font-size:15px;line-height:1.45}
+.cdwhat b{font-family:'Cormorant Garamond',Georgia,serif;font-size:23px;color:var(--ink);font-weight:600}
+.cd .btn{margin-top:12px}
+.agenda{display:flex;flex-direction:column;gap:12px}
+.aday h4{margin:0 0 8px 4px;font-size:12px;letter-spacing:.09em;text-transform:uppercase;color:var(--gold);font-weight:700}
+.arow{display:flex;gap:14px;width:100%;text-align:left;align-items:flex-start;padding:12px 14px;border-radius:16px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);color:inherit;font:inherit;margin:0 0 8px;cursor:pointer}
+.arow.rdv{border-color:rgba(239,193,137,.38);background:linear-gradient(135deg,rgba(239,193,137,.13),rgba(229,139,155,.06))}
+.arow.flat{cursor:default}
+.arow .at{flex:none;width:62px;font-weight:700;font-size:15px;color:var(--ink);line-height:1.3}
+.arow .at small{display:block;font-weight:500;color:var(--mute);font-size:12px}
+.arow .ab{display:flex;flex-direction:column;gap:3px;min-width:0}
+.arow .ab b{font-size:16px;font-weight:600}
+.arow .ab .pl{color:var(--ink2);font-size:14px}
+.arow .ab small{color:var(--mute);font-size:12px}
+.cal .dots i.r{background:var(--gold)}
 </style>
 </head>
 <body>
@@ -454,6 +476,7 @@ body.intime .qmark{color:#b45d84}
     <section id="v-home">
       <div class="greet"><h1 id="greetTitle"></h1><p id="greetSub"></p></div>
       <div class="stack" style="margin-top:16px">
+        <div id="homeCd"></div>
         <div id="homeCard"></div>
         <section class="glass" aria-label="Météo du jour"><p class="lbl">Météo intérieure du jour</p><div class="duoWx" id="homeWx"></div></section>
         <div id="alerts"></div>
@@ -499,7 +522,8 @@ body.intime .qmark{color:#b45d84}
     <section id="v-watch" class="hidden"><div id="watchBody"></div></section>
 
     <section id="v-calendar" class="hidden">
-      <div class="head"><h2>Calendrier</h2><button class="btn gold" id="calAdd">Ajouter une date</button></div>
+      <div class="head"><h2>Calendrier</h2><div class="btns" style="margin:0"><button class="btn gold" id="rdvAdd">On se voit</button><button class="btn ghost" id="calAdd">Une envie</button></div></div>
+      <div id="calCd" style="margin-bottom:14px"></div>
       <div class="cal-head"><button id="calPrev" aria-label="Mois précédent">‹</button><h3 id="calTitle"></h3><button id="calNext" aria-label="Mois suivant">›</button></div>
       <div class="cal" id="calGrid"></div>
       <div class="cal-list" id="calList"></div>
@@ -853,7 +877,7 @@ function findItem(id, kind){
   if (kind === 'surprise') return mySurprises().find(s => s.id === id) || null;
   const it = doc.items[id]; return it && !it.deleted ? it : null;
 }
-const FIELDS = ['title', 'description', 'category', 'priority', 'where', 'time', 'budget', 'status', 'date', 'hour', 'remind'];
+const FIELDS = ['title', 'description', 'category', 'priority', 'where', 'time', 'budget', 'status', 'date', 'hour', 'remind', 'place'];
 const pick = o => FIELDS.reduce((a, k) => (a[k] = o[k] ?? (k === 'budget' ? null : ''), a), {});
 
 /* ============ Écriture ============ */
@@ -895,7 +919,7 @@ function paintSync(){
   $('#syncText').textContent = syncState.text || '';
 }
 function tagsOf(x){
-  return `<div class="tags">${x.priority === 'high' ? '<span class="tag gold">Prioritaire</span>' : ''}${WHERE[x.where] ? `<span class="tag">${WHERE[x.where]}</span>` : ''}${TIME[x.time] ? `<span class="tag">${TIME[x.time]}</span>` : ''}${x.budget ? `<span class="tag">${euro(x.budget)}</span>` : ''}${x.date ? `<span class="tag">${fmtWhen(x.date, x.hour)}</span>` : ''}${x.date && x.remind && x.remind !== 'none' && x.status !== 'done' ? `<span class="tag">Rappel : ${REMIND[x.remind].toLowerCase()}</span>` : ''}</div>`;
+  return `<div class="tags">${x.priority === 'high' ? '<span class="tag gold">Prioritaire</span>' : ''}${WHERE[x.where] ? `<span class="tag">${WHERE[x.where]}</span>` : ''}${TIME[x.time] ? `<span class="tag">${TIME[x.time]}</span>` : ''}${x.budget ? `<span class="tag">${euro(x.budget)}</span>` : ''}${x.date ? `<span class="tag">${fmtWhen(x.date, x.hour)}</span>` : ''}${x.date && x.place ? `<span class="tag">${esc(x.place)}</span>` : ''}${x.date && x.remind && x.remind !== 'none' && x.status !== 'done' ? `<span class="tag">Rappel : ${REMIND[x.remind].toLowerCase()}</span>` : ''}</div>`;
 }
 function gaugeHtml(x){
   const mine = reactionOf(x, me()), theirs = reactionOf(x, other()), them = esc(nameOf(other()));
@@ -1010,6 +1034,7 @@ function events(){
     if (i.kind === 'watch') pushWatchEvents(out, i, o, them);
     if (i.kind === 'shared' && i.photos) Object.entries(i.photos).forEach(([pid, ph]) => { if (!ph.deleted && ph.by === o) out.push({id:'pho' + pid, t:ph.t, go:'memories', text:`${them} a ajouté une photo à ${q(title)}`}); });
     if (i.kind === 'shared' && i.status !== 'done') pushReminder(out, i);
+    if (i.kind === 'rdv') { pushReminder(out, i); if (i.by === o) out.push({id:'rdv' + i.id + i.t, t:i.t, go:'calendar', text:`${them} ${i.t === i.created ? 'a ajouté' : 'a modifié'} un rendez-vous : ${i.title}, ${whenLong(i)}${i.place ? ', ' + i.place : ''}`}); }
     if (i.kind === 'surprise' && i.owner === o) (i.hints || []).forEach(h => { if (h && h.t) out.push({id:'hin' + i.id + h.t, t:h.t, go:'ideas', text:`Nouvel indice de ${them} : ${q(h.x)}`}); });
   }
   myPrivates().forEach(x => pushReminder(out, x));
@@ -1147,6 +1172,7 @@ function openForm(x = {}){
     <div class="field" id="fStatus"><label for="s">État</label><select id="s">${opts(STATUS, x.status || 'idea')}</select></div>
     <div class="field" id="fDate"><label for="d">Date</label><input id="d" type="date" value="${esc(x.date)}"></div>
     <div class="field" id="fHour"><label for="hr">Heure (facultatif)</label><input id="hr" type="time" value="${esc(x.hour)}"></div>
+    <div class="field full" id="fPlace"><label for="pl">Lieu (facultatif)</label><input id="pl" maxlength="80" value="${esc(x.place)}" placeholder="Chez nous, restaurant Le Jardin, gare du Nord…"></div>
     <div class="field" id="fRemind"><label for="rm">Rappel</label><select id="rm">${opts(REMIND, x.remind || (x.id ? 'none' : 'eve'))}</select></div>
     <div class="field" id="fReveal"><label for="r">Révélation automatique le</label><input id="r" type="date" min="${today()}" value="${esc(x.revealOn)}"></div>
     <div class="field full"><label for="ds">Détails</label><textarea id="ds" maxlength="1500" placeholder="Pourquoi cette envie, où, avec quoi…">${esc(x.description)}</textarea></div>
@@ -1154,13 +1180,13 @@ function openForm(x = {}){
   <p class="hint" id="visHint"></p>
   <button class="btn" type="submit">${isNew ? "Ajouter l'envie" : 'Enregistrer'}</button></form>`);
   const hints = {shared:`Visible par vous deux. ${them} peut réagir.`, private:'Visible par vous seul, chiffrée avec votre code.', surprise:`${them} ne voit ni le titre ni les détails : seulement les indices que vous donnez et le compte à rebours.`, match:`${them} reçoit votre demande et répond oui, peut-être ou non, avec un mot s'il le souhaite. Si c'est oui, l'envie rejoint vos envies communes.`};
-  const syncForm = () => { const v = $('#v').value, hasDate = !!$('#d').value; $('#fReveal').classList.toggle('hidden', v !== 'surprise'); ['#fDate', '#fHour', '#fRemind'].forEach(f => $(f).classList.toggle('hidden', v === 'surprise')); $('#fHour').classList.toggle('hidden', v === 'surprise' || !hasDate); $('#fRemind').classList.toggle('hidden', v === 'surprise' || !hasDate); $('#fStatus').classList.toggle('hidden', v === 'match' || v === 'surprise'); $('#visHint').textContent = hints[v]; };
+  const syncForm = () => { const v = $('#v').value, hasDate = !!$('#d').value; $('#fReveal').classList.toggle('hidden', v !== 'surprise'); ['#fDate', '#fHour', '#fPlace', '#fRemind'].forEach(f => $(f).classList.toggle('hidden', v === 'surprise')); $('#fHour').classList.toggle('hidden', v === 'surprise' || !hasDate); $('#fPlace').classList.toggle('hidden', v === 'surprise' || !hasDate); $('#fRemind').classList.toggle('hidden', v === 'surprise' || !hasDate); $('#fStatus').classList.toggle('hidden', v === 'match' || v === 'surprise'); $('#visHint').textContent = hints[v]; };
   $('#v').onchange = syncForm; $('#d').oninput = syncForm; syncForm(); if (x.prefillDate) { $('#d').value = x.prefillDate; syncForm(); } $('#t').focus();
   $('#f').onsubmit = async e => {
     e.preventDefault();
     const v = canVis ? $('#v').value : kind;
     const budget = $('#b').value === '' ? null : Math.max(0, Math.round(Number($('#b').value)) || 0);
-    const vals = {title:$('#t').value.trim(), category:$('#c').value, priority:$('#p').value, where:$('#w').value, time:$('#tm').value, budget, status:(v === 'match' || v === 'surprise') ? 'idea' : $('#s').value, date:v === 'surprise' ? '' : $('#d').value, hour:v === 'surprise' || !$('#d').value ? '' : $('#hr').value, remind:v === 'surprise' || !$('#d').value ? 'none' : $('#rm').value, revealOn:v === 'surprise' ? $('#r').value : '', description:$('#ds').value.trim()};
+    const vals = {title:$('#t').value.trim(), category:$('#c').value, priority:$('#p').value, where:$('#w').value, time:$('#tm').value, budget, status:(v === 'match' || v === 'surprise') ? 'idea' : $('#s').value, date:v === 'surprise' ? '' : $('#d').value, hour:v === 'surprise' || !$('#d').value ? '' : $('#hr').value, remind:v === 'surprise' || !$('#d').value ? 'none' : $('#rm').value, revealOn:v === 'surprise' ? $('#r').value : '', description:$('#ds').value.trim(), place:v === 'surprise' || !$('#d').value ? '' : $('#pl').value.trim().slice(0, 80)};
     if (!vals.title) return;
     if (vals.status === 'done' && !vals.date) vals.date = today();
     if (!isNew && !findItem(x.id, kind)) { closeModal(); toast('Cette envie a été supprimée entre-temps.'); return; }
@@ -1574,6 +1600,7 @@ let calMonth = null, calDay = null;
 const MONTHS = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
 function calEntries(){
   const them = nameOf(other()), out = [];
+  rdvs().forEach(x => out.push({date:x.date, hour:x.hour, x, dot:'r'}));
   shared().filter(x => x.date).forEach(x => out.push({date:x.date, hour:x.hour, x, dot:''}));
   myPrivates().filter(x => x.date).forEach(x => out.push({date:x.date, hour:x.hour, x, dot:'p'}));
   mySurprises().filter(s => s.revealOn).forEach(s => out.push({date:s.revealOn, line:`Révélation de votre surprise : « ${s.title} »`, dot:'s'}));
@@ -1585,6 +1612,7 @@ function entryHtml(e){
   return `<div class="row"><div><div class="ttl">${esc(e.line)}</div><div class="when">${fmtDate(e.date)}</div></div></div>`;
 }
 function renderCalendar(){
+  $('#calCd').innerHTML = cdHtml(false);
   if (!calMonth) { const d = new Date(); calMonth = [d.getFullYear(), d.getMonth()]; }
   const [Y, M] = calMonth, entries = calEntries(), byDay = {};
   entries.forEach(e => (byDay[e.date] = byDay[e.date] || []).push(e));
@@ -1599,17 +1627,101 @@ function renderCalendar(){
   $('#calGrid').innerHTML = html;
   if (calDay) {
     const list = byDay[calDay] || [];
-    $('#calList').innerHTML = `<h3>${fmtDate(calDay)}</h3>` + (list.length ? `<div class="grid" data-cards>${list.map(entryHtml).join('')}</div>` : `<p class="small">Rien de prévu ce jour-là.</p>`) + `<div class="btns" style="margin-top:10px"><button class="btn ghost" data-add-day="${calDay}">Ajouter une envie ce jour-là</button></div>`;
+    $('#calList').innerHTML = `<h3>${dayLabel(calDay)}</h3>` + (list.length ? `<div class="agenda">${list.map(arow).join('')}</div>` : `<p class="small">Rien de prévu ce jour-là.</p>`) + `<div class="btns" style="margin-top:10px"><button class="btn gold" data-rdv-new="${calDay}">On se voit ce jour-là</button></div>` + `<div class="btns" style="margin-top:10px"><button class="btn ghost" data-add-day="${calDay}">Ajouter une envie ce jour-là</button></div>`;
   } else {
-    const up = entries.filter(e => e.date >= td && !(e.x && e.x.status === 'done')).slice(0, 12);
-    $('#calList').innerHTML = `<h3>Prochainement</h3>` + (up.length ? `<div class="grid" data-cards>${up.map(entryHtml).join('')}</div>` : `<p class="small">Aucune date prévue. Ajoutez une date à une envie pour la voir ici.</p>`);
+    const up = entries.filter(e => e.date >= td && !(e.x && e.x.status === 'done')).slice(0, 30);
+    $('#calList').innerHTML = `<h3>Prochainement</h3>` + (up.length ? agendaHtml(up) : `<p class="small">Rien de prévu. Ajoutez un rendez-vous avec « On se voit », ou une date à une envie.</p>`);
   }
 }
 $('#calGrid').addEventListener('click', e => { const b = e.target.closest('[data-day]'); if (!b) return; calDay = calDay === b.dataset.day ? null : b.dataset.day; renderCalendar(); });
 $('#calPrev').onclick = () => { const [Y, M] = calMonth; calMonth = M ? [Y, M - 1] : [Y - 1, 11]; calDay = null; renderCalendar(); };
 $('#calNext').onclick = () => { const [Y, M] = calMonth; calMonth = M === 11 ? [Y + 1, 0] : [Y, M + 1]; calDay = null; renderCalendar(); };
 $('#calAdd').onclick = () => openForm({prefillDate:calDay || ''});
+$('#rdvAdd').onclick = () => openRdv({date:calDay || ''});
+document.addEventListener('click', e => {
+  const n = e.target.closest('[data-rdv-new]'); if (n) { e.stopPropagation(); return openRdv({date:n.dataset.rdvNew || ''}); }
+  const o = e.target.closest('[data-cal-open]'); if (!o) return;
+  const [kind, id] = o.dataset.calOpen.split(':'), x = findItem(id, kind) || doc.items[id];
+  if (!x || x.deleted) return render(true);
+  if (kind === 'rdv') openRdv(x); else openForm(x);
+});
+setInterval(() => { if (!doc || !cfg) return; if (view === 'home') $('#homeCd').innerHTML = cdHtml(true); if (view === 'calendar') $('#calCd').innerHTML = cdHtml(false); }, 30000);
 $('#calList').addEventListener('click', e => { const b = e.target.closest('[data-add-day]'); if (b) openForm({prefillDate:b.dataset.addDay}); });
+
+/* ============ Rendez-vous et compte à rebours ============ */
+const rdvs = () => liveItems().filter(i => i.kind === 'rdv' && i.date);
+function startOf(x){ const [Y, M, D] = x.date.split('-').map(Number); if (!x.hour) return new Date(Y, M - 1, D).getTime(); const [h, mi] = x.hour.split(':').map(Number); return new Date(Y, M - 1, D, h, mi).getTime(); }
+function endOf(x){
+  const [Y, M, D] = x.date.split('-').map(Number), s = startOf(x);
+  if (!x.hour) return new Date(Y, M - 1, D + 1).getTime();
+  if (x.end) { const [h, mi] = x.end.split(':').map(Number); let e = new Date(Y, M - 1, D, h, mi).getTime(); if (e <= s) e += 864e5; return e; }
+  return s + 2 * 36e5;
+}
+const dayName = d => new Date(d + 'T12:00').toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long', ...(d.slice(0, 4) !== today().slice(0, 4) ? {year:'numeric'} : {})});
+function dayLabel(d){ const n = daysUntil(d), name = dayName(d); return n === 0 ? "Aujourd'hui · " + name : n === 1 ? 'Demain · ' + name : name.charAt(0).toUpperCase() + name.slice(1); }
+function whenLong(x){ return `${dayName(x.date)}${x.hour ? ' à ' + fmtHour(x.hour) : ''}${x.hour && x.end ? ' – ' + fmtHour(x.end) : ''}`; }
+function together(){
+  const t = now();
+  return [...rdvs(), ...shared().filter(x => x.date && x.status !== 'done')]
+    .map(x => ({x, s:startOf(x), e:endOf(x)})).filter(o => o.e > t)
+    .sort((a, b) => a.s - b.s || (a.x.kind === 'rdv' ? -1 : 1));
+}
+function cdHtml(compact){
+  const nx = together()[0];
+  if (!nx) return compact ? '' : `<section class="glass cd"><p class="lbl">Prochaine fois ensemble</p><p class="cdwhat">Rien de prévu pour l'instant.</p><button class="btn gold" data-rdv-new="">Prévoir nos retrouvailles</button></section>`;
+  const x = nx.x, ms = nx.s - now();
+  let big;
+  if (ms <= 0) big = `<p class="cdnow">${x.hour ? 'Ensemble en ce moment' : "C'est aujourd'hui"}</p>`;
+  else {
+    const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4);
+    const cell = (v, one, many) => `<span><b>${v}</b>${v > 1 ? many : one}</span>`;
+    big = `<div class="cdnums">${cell(d, 'jour', 'jours')}${cell(h, 'heure', 'heures')}${cell(m, 'minute', 'minutes')}</div>`;
+  }
+  return `<section class="glass cd" ${compact ? 'data-goto="calendar"' : `data-cal-open="${x.kind}:${esc(x.id)}"`} role="button" tabindex="0" aria-label="Prochaine fois ensemble"><p class="lbl">${x.kind === 'rdv' ? 'On se voit dans' : 'Prochain moment ensemble'}</p>${big}<p class="cdwhat"><b>${esc(x.title)}</b><br>${esc(whenLong(x))}${x.place ? '<br>' + esc(x.place) : ''}</p></section>`;
+}
+function arow(e){
+  if (!e.x) return `<div class="arow flat"><span class="at">Journée</span><span class="ab"><b>${esc(e.line)}</b></span></div>`;
+  const x = e.x, k = x.kind, who = x.owner;
+  const lbl = k === 'rdv' ? `Rendez-vous · ${who === me() ? 'ajouté par vous' : 'ajouté par ' + esc(nameOf(who))}` : k === 'private' ? 'Envie pour vous seul' : `Envie commune · ${STATUS[x.status] || ''}`;
+  return `<button class="arow${k === 'rdv' ? ' rdv' : ''}" data-cal-open="${k}:${esc(x.id)}"><span class="at">${x.hour ? esc(fmtHour(x.hour)) + (x.end ? `<small>${esc(fmtHour(x.end))}</small>` : '') : 'Journée'}</span><span class="ab"><b>${esc(x.title)}</b>${x.place ? `<span class="pl">${esc(x.place)}</span>` : ''}${x.description && k === 'rdv' ? `<small>${esc(x.description.slice(0, 120))}</small>` : ''}<small>${lbl}</small></span></button>`;
+}
+function agendaHtml(list){
+  const by = []; list.forEach(e => { const g = by[by.length - 1]; if (g && g.d === e.date) g.l.push(e); else by.push({d:e.date, l:[e]}); });
+  return `<div class="agenda">${by.map(g => `<div class="aday"><h4>${esc(dayLabel(g.d))}</h4>${g.l.map(arow).join('')}</div>`).join('')}</div>`;
+}
+function openRdv(x = {}){
+  const isNew = !x.id;
+  modal(`<div class="mhead"><h2>${isNew ? 'On se voit' : 'Rendez-vous'}</h2><button class="close" data-close aria-label="Fermer">×</button></div>
+  <form id="rf"><div class="form">
+    <div class="field full"><label for="rT">Quoi</label><input id="rT" maxlength="80" value="${esc(x.title)}" placeholder="On se voit"></div>
+    <div class="field full"><label for="rD">Date</label><input id="rD" type="date" required value="${esc(x.date)}"></div>
+    <div class="field"><label for="rH">Début</label><input id="rH" type="time" value="${esc(x.hour)}"></div>
+    <div class="field"><label for="rE">Fin (facultatif)</label><input id="rE" type="time" value="${esc(x.end)}"></div>
+    <div class="field full"><label for="rP">Lieu</label><input id="rP" maxlength="80" value="${esc(x.place)}" placeholder="Chez moi, gare de Lyon, restaurant Le Jardin…"></div>
+    <div class="field full"><label for="rN">Note (facultatif)</label><textarea id="rN" maxlength="500" placeholder="Prévois une tenue chaude, je m'occupe du dîner…">${esc(x.description)}</textarea></div>
+    <div class="field full"><label for="rR">Rappel</label><select id="rR">${opts(REMIND, x.remind || (isNew ? 'eve' : 'none'))}</select></div>
+  </div><div class="err" id="rErr"></div>
+  <button class="btn gold wide" type="submit">${isNew ? 'Ajouter au calendrier' : 'Enregistrer'}</button></form>
+  ${isNew ? '' : `<div class="btns" style="margin-top:10px"><button class="btn" id="rAg">Ajouter à mon agenda</button><button class="btn ghost" id="rDel">Supprimer</button></div>`}
+  <p class="hint">${esc(nameOf(other()))} le voit tout de suite dans le calendrier et reçoit une notification.</p>`);
+  if (isNew) $('#rD').focus();
+  $('#rf').onsubmit = async e => {
+    e.preventDefault();
+    const date = $('#rD').value; if (!date) { $('#rErr').textContent = 'Choisissez une date.'; return; }
+    const hour = $('#rH').value, v = {title:$('#rT').value.trim().slice(0, 80) || 'On se voit', date, hour, end:hour ? $('#rE').value : '', place:$('#rP').value.trim().slice(0, 80), description:$('#rN').value.trim().slice(0, 500), remind:$('#rR').value};
+    if (!isNew && (!doc.items[x.id] || doc.items[x.id].deleted)) { closeModal(); return toast('Ce rendez-vous a été supprimé entre-temps.'); }
+    closeModal();
+    const id = x.id || newId(), t = now();
+    await commit(() => { const prev = doc.items[id] || {}; doc.items[id] = {...prev, ...v, id, kind:'rdv', owner:prev.owner || me(), by:me(), created:prev.created || t, t}; });
+    calDay = null; if (calMonth) { const [Y, M] = date.split('-').map(Number); calMonth = [Y, M - 1]; }
+    toast(isNew ? `Ajouté. ${nameOf(other())} le voit déjà.` : 'Rendez-vous modifié');
+    if (view !== 'calendar' && view !== 'home') goView('calendar');
+  };
+  if (!isNew) {
+    $('#rAg').onclick = () => openAgenda(doc.items[x.id] || x);
+    $('#rDel').onclick = async () => { if (!(await confirmBox(`Supprimer « ${x.title} » du calendrier ?`))) return; closeModal(); await commit(() => tombstone(x.id)); toast('Rendez-vous supprimé'); };
+  }
+}
 
 /* ============ Ajout à l'agenda du téléphone ============ */
 const pad = n => String(n).padStart(2, '0');
@@ -1618,7 +1730,7 @@ const icsUtc = d => d.toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z')
 const icsEsc = s => String(s || '').replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
 function eventSpan(x){
   const [Y, M, D] = x.date.split('-').map(Number);
-  if (x.hour) { const [h, mi] = x.hour.split(':').map(Number); const s = new Date(Y, M - 1, D, h, mi); return {allDay:false, start:s, end:new Date(s.getTime() + 2 * 36e5)}; }
+  if (x.hour) { const [h, mi] = x.hour.split(':').map(Number); const s = new Date(Y, M - 1, D, h, mi); return {allDay:false, start:s, end:new Date(endOf(x))}; }
   return {allDay:true, start:new Date(Y, M - 1, D), end:new Date(Y, M - 1, D + 1)};
 }
 function fold(line){ const out = []; let cur = ''; for (const ch of line) { if (new TextEncoder().encode(cur + ch).length > 74) { out.push(cur); cur = ' ' + ch; } else cur += ch; } out.push(cur); return out.join('\r\n'); }
@@ -1628,7 +1740,7 @@ function buildIcs(x){
     `UID:${x.id}@a-deux`, `DTSTAMP:${icsUtc(new Date())}`,
     sp.allDay ? `DTSTART;VALUE=DATE:${d8(sp.start)}` : `DTSTART:${icsLocal(sp.start)}`,
     sp.allDay ? `DTEND;VALUE=DATE:${d8(sp.end)}` : `DTEND:${icsLocal(sp.end)}`,
-    `SUMMARY:${icsEsc(x.title)}`, `DESCRIPTION:${icsEsc((x.description ? x.description + '\n\n' : '') + 'Ajouté depuis À Deux, ' + nameOf('a') + ' & ' + nameOf('b'))}`];
+    `SUMMARY:${icsEsc(x.title)}`, ...(x.place ? [`LOCATION:${icsEsc(x.place)}`] : []), `DESCRIPTION:${icsEsc((x.description ? x.description + '\n\n' : '') + 'Ajouté depuis À Deux, ' + nameOf('a') + ' & ' + nameOf('b'))}`];
   if (r) lines.push('BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsEsc(x.title)}`, `TRIGGER;VALUE=DATE-TIME:${icsUtc(new Date(r))}`, 'END:VALARM');
   lines.push('END:VEVENT', 'END:VCALENDAR');
   return lines.map(fold).join('\r\n') + '\r\n';
@@ -1637,7 +1749,7 @@ function googleLink(x){
   const sp = eventSpan(x), d8 = d => icsLocal(d).slice(0, 8);
   const dates = sp.allDay ? `${d8(sp.start)}/${d8(sp.end)}` : `${icsLocal(sp.start)}/${icsLocal(sp.end)}`;
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Paris';
-  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(x.title) + '&dates=' + dates + '&ctz=' + encodeURIComponent(tz) + '&details=' + encodeURIComponent((x.description ? x.description + '\n\n' : '') + 'Ajouté depuis À Deux');
+  return 'https://calendar.google.com/calendar/render?action=TEMPLATE&text=' + encodeURIComponent(x.title) + '&dates=' + dates + '&ctz=' + encodeURIComponent(tz) + (x.place ? '&location=' + encodeURIComponent(x.place) : '') + '&details=' + encodeURIComponent((x.description ? x.description + '\n\n' : '') + 'Ajouté depuis À Deux');
 }
 let icsBlobUrl = '';
 function openAgenda(x){
@@ -2055,6 +2167,7 @@ function renderHome(){
   const h = new Date().getHours(), meN = nameOf(me()), them = nameOf(other());
   $('#greetTitle').textContent = `${h >= 18 || h < 5 ? 'Bonsoir' : 'Bonjour'} ${meN}`;
   $('#greetSub').textContent = `${them} et vous · ${new Date().toLocaleDateString('fr-FR', {weekday:'long', day:'numeric', month:'long'})}`;
+  $('#homeCd').innerHTML = cdHtml(true);
   const c = homeCandidates()[0];
   $('#homeCard').innerHTML = `<section class="glass hero">${HEART_ART}${c}</section>`;
   const mm = moodOf(me()), pm = moodOf(other());
